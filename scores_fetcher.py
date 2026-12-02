@@ -524,6 +524,34 @@ class ScoresFetcher:
                           'purple eagles', 'fighting illini', 'leathernecks', 'racers',
                           'roos', 'kangaroos', 'matadors', 'chippewas', 'colonels',
                           'redbirds', 'mavericks', 'demons', 'lumberjacks']
+        aliases.update({
+            'east michigan': 'eastern michigan',
+            'eastern michigan': 'eastern michigan',
+            'florida intl': 'florida international',
+            'florida international': 'florida international',
+            'north kentucky': 'northern kentucky',
+            'northern kentucky': 'northern kentucky',
+            'louisiaan tech': 'louisiana tech',
+            'louisiana tech': 'louisiana tech',
+            'fresnos state': 'fresno state',
+            'fresno state': 'fresno state',
+            'south floida': 'south florida',
+            'south florida': 'south florida',
+            'georgia so': 'georgia southern',
+            'georgia southern': 'georgia southern',
+            'usc upstate': 'south carolina upstate',
+            'south carolina upstate': 'south carolina upstate',
+            'prebyterian': 'presbyterian',
+            'presbyterian': 'presbyterian',
+            'queens nc': 'queens university',
+            'queens university': 'queens university',
+            'hou christian': 'houston christian',
+            'houston christian': 'houston christian',
+            'west florida': 'west florida',
+            'oakland': 'oakland',
+            'buffalo': 'buffalo',
+        })
+        extra_mascots += ['bulls', 'norse', 'argonauts', 'blue hose', 'royals', 'golden grizzlies']
         def school_key(name):
             name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
             name = name.replace("&", " and ").replace("-", " ")

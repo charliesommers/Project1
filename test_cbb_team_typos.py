@@ -1,0 +1,114 @@
+"""Regression tests for the CBB report's school-name matcher (offline)."""
+import unittest
+from datetime import datetime
+
+from daily_picks_generator import DailyPicksGenerator
+from email_picks_gsheets import spread_comparison_line
+
+
+DAY = datetime(2026, 12, 5)
+TIP = "2026-12-06T01:00:00Z"
+
+
+def greg(favorite, underdog, date=DAY):
+    return dict(favorite=favorite, underdog=underdog, date=date, spread=-4.5)
+
+
+def line(away, home, *, tip=TIP, total=149.5, bookmaker="fanduel"):
+    return dict(away_team=away, home_team=home, commence_time=tip, total=total,
+                spread=6.5, source_bookmaker=bookmaker)
+
+
+class ReportTeamTypoTests(unittest.TestCase):
+    def setUp(self):
+        self.generator = DailyPicksGenerator()
+        self.event = line("Northern Colorado Bears", "Idaho Vandals")
+
+    def match(self, sheet, books=None, market="total"):
+        return self.generator._match_game(sheet, [self.event] if books is None else books, market)
+
+    def test_new_single_letter_errors(self):
+        for typo in ("Northrn Colorado", "Northern Coloradoo", "Northern Colprado", "Northern Colroado"):
+            with self.subTest(typo=typo):
+                result = self.match(greg(typo, "Idaho"))
+                self.assertEqual(result["total"], 149.5)
+                self.assertFalse(self.generator.sportsbook_favorite_is_home(greg(typo, "Idaho"), result))
+        self.assertNotIn("_greg_favorite_is_home", self.event)
+
+    def test_home_away_spread_uses_same_orientation(self):
+        home = self.match(greg("Idaho", "Northern Colroado"), market="spread")
+        self.assertTrue(self.generator.sportsbook_favorite_is_home(greg("Idaho", "Northern Colroado"), home))
+        away_sheet = greg("Northern Colroado", "Idaho")
+        away = self.match(away_sheet, market="spread")
+        self.assertEqual(away["spread"], 6.5)
+        self.assertIn("FanDuel +6.5", spread_comparison_line(greg("Idaho", "Northern Colroado"), {**home, "bookmaker_title": "FanDuel"}))
+        self.assertIn("FanDuel -6.5", spread_comparison_line(away_sheet, {**away, "bookmaker_title": "FanDuel"}))
+        self.assertFalse(self.generator.sportsbook_favorite_is_home(away_sheet, away))
+
+    def test_do_not_guess(self):
+        for sheet, events in [
+            (greg("Northrn Colorado", "Idhaoo"), [self.event]),
+            (greg("Northrn Colorado", "Idaho", datetime(2026, 12, 6)), [self.event]),
+            (greg("Northrn Colorado", "Idaho", None), [self.event]),
+            (greg("Colorado", "Idaho"), [self.event]),
+            (greg("Colorado State", "Idaho"), [line("Colorado Buffaloes", "Idaho Vandals")]),
+            (greg("Ohio", "Idaho"), [line("Miami (OH) RedHawks", "Idaho Vandals")]),
+            (greg("Northrn Colorado", "Idaho"), [line("Northern Colorado Bears", "Idaho Vandals", tip=None)]),
+            (greg("Northrn Colorado", "Idaho"), [self.event, line("Northern Colorado Bears", "Idaho Vandals", tip="2026-12-06T02:00:00Z")]),
+            (greg("Northrn Colorado", "Idaho"), [self.event, line("Northrn Colorado Bears", "Ohio Bobcats", total=None)]),
+        ]:
+            with self.subTest(sheet=sheet, events=events):
+                self.assertIsNone(self.match(sheet, events))
+
+    def test_exact_identity_with_missing_total_blocks_fuzzy(self):
+        no_total = line("Northrn Colorado Bears", "Idaho Vandals", total=None)
+        self.assertIsNone(self.match(greg("Northrn Colorado", "Idaho"), [self.event, no_total]))
+
+    def test_prefer_fanduel_then_fallback_same_event(self):
+        dk = line("Northern Colorado Bears", "Idaho Vandals", bookmaker="draftkings")
+        sheet = greg("Northrn Colorado", "Idaho")
+        self.assertEqual(self.match(sheet, [dk, self.event])["source_bookmaker"], "fanduel")
+        fd_no_total = {**self.event, "total": None}
+        self.assertEqual(self.match(sheet, [dk, fd_no_total])["source_bookmaker"], "draftkings")
+
+    def test_logged_report_regressions(self):
+        for day, favorite, underdog, events, expected in HISTORICAL:
+            with self.subTest(day=day, favorite=favorite, underdog=underdog):
+                books = [line(away, home, tip=tip) for away, home, tip in events]
+                result = self.match(greg(favorite, underdog, datetime(2026, 12, day)), books)
+                self.assertIs(result, books[expected] if expected >= 0 else None)
+
+
+# Dec. 3–6, 2026 GitHub Actions logs: unrelated candidates retained as decoys.
+HISTORICAL = [
+    (6, "Indiana St", "South Indiana", [["Southern Indiana Screaming Eagles","Indiana St Sycamores","2026-12-06T18:00:00Z"]], 0),
+    (6, "Brown", "Cen Connecticut", [["Brown Bears","Central Connecticut St Blue Devils","2026-12-06T20:30:00Z"]], 0),
+    (5, "West Carolina", "Citadel", [["The Citadel Bulldogs","Western Carolina Catamounts","2026-12-05T18:00:00Z"]], 0),
+    (5, "East Tennessee", "VMI", [["East Tennessee St Buccaneers","VMI Keydets","2026-12-05T18:00:00Z"]], 0),
+    (5, "New Mexico", "New Mexico St", [["New Mexico St Aggies","New Mexico Lobos","2026-12-05T19:15:00Z"]], 0),
+    (5, "Michgan St", "Drake", [["Drake Bulldogs","Michigan St Spartans","2026-12-05T19:30:00Z"]], 0),
+    (5, "Cent Michigan", "Ohio", [["Louisville Cardinals","Michigan Wolverines","2026-12-05T17:00:00Z"],["Miami (OH) RedHawks","Buffalo Bulls","2026-12-05T22:00:00Z"],["Ohio Bobcats","Central Michigan Chippewas","2026-12-05T20:00:00Z"]], 2),
+    (5, "South Alabama", "San Antonio", [["UTSA Roadrunners","South Alabama Jaguars","2026-12-05T20:00:00Z"]], 0),
+    (5, "North Colorado", "East Washington", [["Washington Huskies","Utah Utes","2026-12-05T20:00:00Z"],["Eastern Washington Eagles","N Colorado Bears","2026-12-05T21:00:00Z"]], 1),
+    (5, "So Dakota St", "Ab Christian", [["South Dakota St Jackrabbits","Abilene Christian Wildcats","2026-12-06T00:00:00Z"]], 0),
+    (5, "CS Fullerton", "Long Beach St", [["Long Beach St 49ers","CSU Fullerton Titans","2026-12-06T00:00:00Z"]], 0),
+    (5, "Montana St", "North Arizona", [["Arizona Wildcats","St. John's Red Storm","2026-12-05T17:00:00Z"],["Montana Grizzlies","Utah State Aggies","2026-12-05T23:30:00Z"],["Montana St Bobcats","Northern Arizona Lumberjacks","2026-12-06T01:00:00Z"]], 2),
+    (5, "South Utah", "Weber St", [["Washington Huskies","Utah Utes","2026-12-05T20:00:00Z"],["Weber State Wildcats","Southern Utah Thunderbirds","2026-12-06T01:30:00Z"]], 1),
+    (5, "Colorado St", "Colorado", [["Colorado St Rams","Colorado Buffaloes","2026-12-06T03:00:00Z"],["Eastern Washington Eagles","N Colorado Bears","2026-12-05T21:00:00Z"]], 0),
+    (5, "SE Louisiana", "Incarante Word", [["Incarnate Word Cardinals","SE Louisiana Lions","2026-12-05T19:00:00Z"]], 0),
+    (5, "No Carolian A&T", "MD East Shore", [["North Carolina A&T Aggies","Maryland-Eastern Shore Hawks","2026-12-05T19:00:00Z"]], 0),
+    (5, "Boston U", "N Hampshire", [], -1),
+    (5, "Charleston So", "S Carolina St", [["Charleston Southern Buccaneers","South Carolina St Bulldogs","2026-12-06T00:00:00Z"]], 0),
+    (5, "Marshall", "Beth Cookman", [["Bethune-Cookman Wildcats","Marshall Thundering Herd","2026-12-06T00:00:00Z"]], 0),
+    (4, "Loyola Mary", "Hawaii", [["Hawai'i Rainbow Warriors","Loyola Marymount Lions","2026-12-05T03:00:00Z"]], 0),
+    (3, "UW Green Bay", "North Illinois", [["Northern Illinois Huskies","Green Bay Phoenix","2026-12-04T00:30:00Z"]], 0),
+    (3, "Montana", "North Arizona", [["Montana Grizzlies","Northern Arizona Lumberjacks","2026-12-04T01:00:00Z"]], 0),
+    (3, "North Colorado", "Idaho", [["Idaho State Bengals","Southern Utah Thunderbirds","2026-12-04T01:30:00Z"],["Idaho Vandals","N Colorado Bears","2026-12-04T01:00:00Z"]], 1),
+    (3, "CS Fullerton", "Sacramento St", [["Sacramento St Hornets","CSU Fullerton Titans","2026-12-04T03:00:00Z"]], 0),
+    (3, "Portland St", "East Washington", [["Eastern Washington Eagles","Portland St Vikings","2026-12-04T03:00:00Z"]], 0),
+    (3, "North Florida", "South Daktoa", [["South Dakota Coyotes","North Florida Ospreys","2026-12-04T00:00:00Z"]], 0),
+]
+
+
+if __name__ == "__main__":
+    unittest.main()

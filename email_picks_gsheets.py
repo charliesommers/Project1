@@ -124,14 +124,9 @@ def spread_comparison_line(game, sportsbook_game):
     greg_text = f"{greg:+.1f}" if greg is not None else "TBD"
     fan_duel = None
     if sportsbook_game and sportsbook_game.get("spread") is not None:
-        from scores_fetcher import ScoresFetcher
-        matcher = ScoresFetcher()
-        home = matcher._teams_match(game["favorite"], sportsbook_game.get("home_team", ""))
-        away = matcher._teams_match(game["favorite"], sportsbook_game.get("away_team", ""))
-        if home and not away:
-            fan_duel = sportsbook_game["spread"]
-        elif away and not home:
-            fan_duel = -sportsbook_game["spread"]
+        favorite_home = DailyPicksGenerator.sportsbook_favorite_is_home(game, sportsbook_game)
+        if favorite_home is not None:
+            fan_duel = sportsbook_game["spread"] if favorite_home else -sportsbook_game["spread"]
     fan_duel_text = f"{fan_duel:+.1f}" if fan_duel is not None else "pending"
     book = sportsbook_game.get("bookmaker_title", sportsbook_game.get("source_bookmaker", "Sportsbook")) if sportsbook_game else "Sportsbook"
     return f"Spread ({team}): Greg {greg_text} | {book} {fan_duel_text}\n"

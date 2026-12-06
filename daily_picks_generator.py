@@ -75,18 +75,9 @@ class DailyPicksGenerator:
             # Normalize sportsbook spread to favorite's perspective
             # If favorite is home, use home spread directly
             # If favorite is away, flip the spread sign
-            from scores_fetcher import ScoresFetcher
-            fetcher = ScoresFetcher()
-
-            favorite_is_home = fetcher._teams_match(favorite, home_team)
-            favorite_is_away = fetcher._teams_match(favorite, away_team)
-
-            if favorite_is_home and not favorite_is_away:
-                # Favorite is home - use home spread directly
-                sportsbook_spread = sportsbook_home_spread
-            elif favorite_is_away and not favorite_is_home:
-                # Favorite is away - flip the spread sign
-                sportsbook_spread = -sportsbook_home_spread
+            favorite_home = self.sportsbook_favorite_is_home(gregs_game, sportsbook_game)
+            if favorite_home is not None:
+                sportsbook_spread = sportsbook_home_spread if favorite_home else -sportsbook_home_spread
             else:
                 # Can't determine which team is favorite in sportsbook data
                 # This happens when team names don't match
@@ -270,42 +261,120 @@ class DailyPicksGenerator:
 
         return picks
 
+    @staticmethod
+    def _one_letter_typo(source: str, target: str) -> bool:
+        """Allow one edit in one long word, not a changed/omitted school qualifier."""
+        a, b = source.split(), target.split()
+        changes = [(x, y) for x, y in zip(a, b) if x != y]
+        if len(a) != len(b) or len(changes) != 1:
+            return False
+        x, y = changes[0]
+        if min(len(x), len(y)) < 6 or not (x.isalpha() and y.isalpha()):
+            return False
+        if abs(len(x) - len(y)) > 1:
+            return False
+        if len(x) == len(y):
+            diff = [i for i, (l, r) in enumerate(zip(x, y)) if l != r]
+            return len(diff) == 1 or (
+                len(diff) == 2 and diff[1] == diff[0] + 1
+                and x[diff[0]] == y[diff[1]] and x[diff[1]] == y[diff[0]]
+            )
+        short, long = sorted((x, y), key=len)
+        return any(long[:i] + long[i + 1:] == short for i in range(len(long)))
+
+    @staticmethod
+    def sportsbook_favorite_is_home(gregs_game: Dict, sportsbook_game: Dict) -> Optional[bool]:
+        """Use the orientation from the selected event, including any typo correction."""
+        if "_greg_favorite_is_home" in sportsbook_game:
+            return sportsbook_game["_greg_favorite_is_home"]
+        from scores_fetcher import ScoresFetcher
+        matcher = ScoresFetcher()
+        favorite = gregs_game["favorite"]
+        home = matcher._teams_match(favorite, sportsbook_game.get("home_team", ""))
+        away = matcher._teams_match(favorite, sportsbook_game.get("away_team", ""))
+        return home if home != away else None
+
     def _match_game(self, gregs_game: Dict, sportsbook_games: List[Dict],
                     required_market: Optional[str] = None) -> Optional[Dict]:
-        """Select one same-date matchup, prefer FD per market, then fixed fallback order."""
+        """Prefer established matches; try one safe typo only on a dated slate."""
         from scores_fetcher import ScoresFetcher
         from zoneinfo import ZoneInfo
+
         matcher = ScoresFetcher()
         priority = ['fanduel', 'draftkings', 'betmgm', 'betrivers',
                     'betonlineag', 'lowvig', 'bovada', 'betus', 'mybookieag']
-        candidates = []
+        chicago = ZoneInfo("America/Chicago")
+        day = gregs_game.get("date")
+        favorite, underdog = gregs_game["favorite"], gregs_game["underdog"]
+        strict, dated = [], []
         for book in sportsbook_games:
-            if required_market and book.get(required_market) is None:
-                continue
-            home, away = book.get('home_team', ''), book.get('away_team', '')
-            fh = matcher._teams_match(gregs_game['favorite'], home)
-            fa = matcher._teams_match(gregs_game['favorite'], away)
-            dh = matcher._teams_match(gregs_game['underdog'], home)
-            da = matcher._teams_match(gregs_game['underdog'], away)
-            if not ((fh and da and not fa and not dh) or
-                    (fa and dh and not fh and not da)):
-                continue
-            if book.get('commence_time') and gregs_game.get('date'):
+            when = book.get("commence_time")
+            if when and day:
                 try:
-                    when = datetime.fromisoformat(book['commence_time'].replace('Z', '+00:00'))
-                    if when.tzinfo is None or when.astimezone(ZoneInfo('America/Chicago')).date() != gregs_game['date'].date():
+                    kickoff = datetime.fromisoformat(when.replace("Z", "+00:00"))
+                    if kickoff.tzinfo is None or kickoff.astimezone(chicago).date() != day.date():
                         continue
                 except (ValueError, TypeError):
                     continue
-            candidates.append(book)
-        # Ambiguous school matching must not select a different event arbitrarily.
-        events = {(b.get('home_team'), b.get('away_team'), b.get('commence_time')) for b in candidates}
-        if len(events) != 1:
+                dated.append(book)
+
+            home, away = book.get("home_team", ""), book.get("away_team", "")
+            fh, fa = matcher._teams_match(favorite, home), matcher._teams_match(favorite, away)
+            dh, da = matcher._teams_match(underdog, home), matcher._teams_match(underdog, away)
+            if (fh and da and not fa and not dh) or (fa and dh and not fh and not da):
+                strict.append((book, fh))
+
+        def event_id(book):
+            return book.get("home_team"), book.get("away_team"), book.get("commence_time")
+
+        def select(candidates):
+            if len({event_id(book) for book, _ in candidates}) != 1:
+                return None
+            market = [(book, side) for book, side in candidates
+                      if not required_market or book.get(required_market) is not None]
+            if not market:
+                return None
+            return min(market, key=lambda item: (
+                priority.index(item[0].get("source_bookmaker"))
+                if item[0].get("source_bookmaker") in priority else len(priority),
+                item[0].get("source_bookmaker", "")
+            ))
+
+        if strict:
+            result = select([(book, side) for book, side in strict
+                             if not required_market or book.get(required_market) is not None])
+            return result[0] if result else None
+
+        def key(name):
+            return matcher._school_key(name.lower().strip())
+
+        f, f_known = key(favorite)
+        d, d_known = key(underdog)
+        if not f or not d or f == d:
             return None
-        return min(candidates, key=lambda b: (
-            priority.index(b.get('source_bookmaker')) if b.get('source_bookmaker') in priority else len(priority),
-            b.get('source_bookmaker', '')
-        ))
+
+        normalized = [(book, key(book.get("home_team", ""))[0], key(book.get("away_team", ""))[0])
+                      for book in dated]
+        identities = {name for _, home, away in normalized for name in (home, away)}
+
+        def fits(first, second):
+            return (
+                (f == first and not d_known and d not in identities and self._one_letter_typo(d, second))
+                or (d == second and not f_known and f not in identities and self._one_letter_typo(f, first))
+            )
+
+        fuzzy = []
+        for book, home, away in normalized:
+            if not home or not away or home == away:
+                continue
+            home_match, away_match = fits(home, away), fits(away, home)
+            if home_match != away_match:
+                fuzzy.append((book, home_match))
+        result = select(fuzzy)
+        if result is None:
+            return None
+        book, favorite_home = result
+        return {**book, "_greg_favorite_is_home": favorite_home}
 
     def _get_reasoning(self, pick: str, edge: float) -> str:
         """Generate reasoning text for the pick."""

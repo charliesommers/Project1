@@ -6,6 +6,7 @@ import requests
 from typing import Dict, List, Optional
 from datetime import datetime, timedelta
 import time
+from functools import lru_cache
 
 
 class ScoresFetcher:
@@ -446,11 +447,10 @@ class ScoresFetcher:
 
         return None
 
-    def _teams_match(self, team1: str, team2: str) -> bool:
-        """Check if two team names match (fuzzy matching)."""
-        team1 = team1.lower().strip()
-        team2 = team2.lower().strip()
-
+    @staticmethod
+    @lru_cache(maxsize=4096)
+    def _school_key(name: str):
+        """Return the normalized school name and whether it is an explicit identity."""
         # Explicit school identities cover Greg's abbreviations and typos.
         # Never infer a different school from a shared substring.
         import re
@@ -553,7 +553,7 @@ class ScoresFetcher:
             'oakland': 'oakland',
             'buffalo': 'buffalo',
         })
-        extra_mascots += ['catamounts', 'keydets', 'thunderbirds', 'buffaloes', 'coyotes']
+        extra_mascots += ['catamounts', 'keydets', 'thunderbirds', 'buffaloes', 'coyotes', 'vandals']
         # Exact identities for mismatches observed in past CBB reports.
         aliases.update({
             'west carolina': 'western carolina',
@@ -567,6 +567,7 @@ class ScoresFetcher:
             'michgan state': 'michigan state',
             'michigan state': 'michigan state',
             'michigan': 'michigan',
+            'idaho': 'idaho', 'idaho state': 'idaho state',
             'ohio': 'ohio', 'miami oh': 'miami ohio', 'miami ohio': 'miami ohio',
             'cent michigan': 'central michigan',
             'san antonio': 'utsa',
@@ -608,22 +609,27 @@ class ScoresFetcher:
             'bethune cookman': 'bethune cookman',
         })
         extra_mascots += ['bulls', 'norse', 'argonauts', 'blue hose', 'royals', 'golden grizzlies']
-        def school_key(name):
-            name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
-            name = name.replace("&", " and ").replace("-", " ")
-            name = re.sub(r"[^a-z0-9 ]", "", name)
-            name = " ".join(name.split())
-            for mascot in sorted(extra_mascots + ["blue raiders", "golden lions", "delta devils", "gaels", "flames", "bison", "colonials", "golden panthers"], key=len, reverse=True):
-                if name.endswith(" " + mascot):
-                    name = name[:-len(mascot)].strip()
-                    break
-            name = re.sub(r"\bst\b", "state", name)
-            return aliases.get(name, name)
-        key1, key2 = school_key(team1), school_key(team2)
+        name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+        name = name.replace("&", " and ").replace("-", " ")
+        name = re.sub(r"[^a-z0-9 ]", "", name)
+        name = " ".join(name.split())
+        for mascot in sorted(extra_mascots + ["blue raiders", "golden lions", "delta devils", "gaels", "flames", "bison", "colonials", "golden panthers"], key=len, reverse=True):
+            if name.endswith(" " + mascot):
+                name = name[:-len(mascot)].strip()
+                break
+        name = re.sub(r"\bst\b", "state", name)
+        key = aliases.get(name, name)
+        return key, key in aliases.values()
+
+    def _teams_match(self, team1: str, team2: str) -> bool:
+        """Check if two team names match using the established rules."""
+        team1 = team1.lower().strip()
+        team2 = team2.lower().strip()
+        key1, known1 = self._school_key(team1)
+        key2, known2 = self._school_key(team2)
         if key1 == key2 and key1:
             return True
-        known = set(aliases.values())
-        if key1 in known or key2 in known:
+        if known1 or known2:
             return False
 
         # Remove common mascots/nicknames from sportsbook names

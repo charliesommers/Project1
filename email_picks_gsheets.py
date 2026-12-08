@@ -266,19 +266,14 @@ def get_picks_text(report_date=None):
         text += "─"*16 + "\n\n"
 
         for i, pick in enumerate(top_spread_picks, 1):
-            # Format game time
-            game_time_str = "TBD"
-            if pick.get('game_time'):
-                try:
-                    import pytz
-                    game_time_utc = datetime.fromisoformat(pick['game_time'].replace('Z', '+00:00'))
-                    central = pytz.timezone('America/Chicago')
-                    game_time_cst = game_time_utc.astimezone(central)
-                    game_time_str = game_time_cst.strftime('%I:%M %p')
-                except:
-                    game_time_str = "TBD"
-            else:
-                game_time_str = "TBD"
+            game_time_str = "Tipoff TBD"
+            try:
+                tipoff = datetime.fromisoformat(pick.get('game_time', '').replace('Z', '+00:00'))
+                if tipoff.tzinfo is not None:
+                    central_tipoff = tipoff.astimezone(ZoneInfo('America/Chicago'))
+                    game_time_str = central_tipoff.strftime('%I:%M %p').lstrip('0') + ' CT'
+            except (AttributeError, ValueError):
+                pass
 
             # Format as "Away @ Home" with clean names
             away = clean_team_name(pick.get('away_team', ''))
@@ -293,8 +288,7 @@ def get_picks_text(report_date=None):
             recommended_spread = pick['recommended_spread']
 
             text += f"**{i}. {recommended_team} {recommended_spread:+.1f}**\n"
-            text += f"{matchup_display}\n"
-            text += f"{game_time_str} CT\n"
+            text += f"{matchup_display} • {game_time_str}\n"
             text += f"**Gap: {pick['edge']:.1f} pts**\n"
             text += f"Greg: {pick['gregs_spread']:+.1f} | {pick.get('bookmaker_title', pick['bookmaker'])}: {pick['sportsbook_spread']:+.1f}\n\n"
 

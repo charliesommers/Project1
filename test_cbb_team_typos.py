@@ -71,6 +71,33 @@ class ReportTeamTypoTests(unittest.TestCase):
         fd_no_total = {**self.event, "total": None}
         self.assertEqual(self.match(sheet, [dk, fd_no_total])["source_bookmaker"], "draftkings")
 
+    def test_december_8_pending_games_through_generator(self):
+        cases = [
+            ("Saint Joseph's", "Boston U", "Boston Univ. Terriers", "Saint Joseph's Hawks", "00:00"),
+            ("East Tennessee", "Prebysterian", "Presbyterian Blue Hose", "East Tennessee St Buccaneers", "00:00"),
+            ("SMU", "San Antionio", "UTSA Roadrunners", "SMU Mustangs", "01:00"),
+        ]
+        for favorite, underdog, away, home, tip in cases:
+            with self.subTest(underdog=underdog):
+                sheet = dict(greg(favorite, underdog, datetime(2026, 12, 8)),
+                             matchup=underdog + " at " + favorite, total=145.0)
+                books = [line(away, home, tip=f"2026-12-09T{tip}:00Z")]
+                picks = self.generator.generate_picks([sheet], books)
+                self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"])
+                                  for p in picks], [(away, home, 149.5)])
+
+    def test_december_8_aliases_do_not_match_distinct_schools(self):
+        cases = [
+            ("Boston U", "Saint Joseph's", "Boston College Eagles", "Saint Joseph's Hawks"),
+            ("Prebysterian", "East Tennessee", "Tennessee St Tigers", "East Tennessee St Buccaneers"),
+            ("San Antionio", "SMU", "UT Arlington Mavericks", "SMU Mustangs"),
+            ("San Antionio", "SMU", "Texas State Bobcats", "SMU Mustangs"),
+        ]
+        for name, opponent, away, home in cases:
+            with self.subTest(name=name, away=away):
+                sheet = greg(opponent, name, datetime(2026, 12, 8))
+                self.assertIsNone(self.match(sheet, [line(away, home, tip="2026-12-09T00:00:00Z")]))
+
     def test_logged_report_regressions(self):
         for day, favorite, underdog, events, expected in HISTORICAL:
             with self.subTest(day=day, favorite=favorite, underdog=underdog):

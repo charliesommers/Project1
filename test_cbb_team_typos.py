@@ -98,6 +98,37 @@ class ReportTeamTypoTests(unittest.TestCase):
                 sheet = greg(opponent, name, datetime(2026, 12, 8))
                 self.assertIsNone(self.match(sheet, [line(away, home, tip="2026-12-09T00:00:00Z")]))
 
+    def test_december_9_pending_games_through_generator(self):
+        cases = [
+            ("Georgia South", "Wofford", "Georgia Southern Eagles", "Wofford Terriers",
+             "2026-12-09T23:00:00Z", False),
+            ("South Floirda", "Jacksonville", "Jacksonville Dolphins", "South Florida Bulls",
+             "2026-12-10T00:00:00Z", True),
+        ]
+        for favorite, underdog, away, home, tip, favorite_is_home in cases:
+            with self.subTest(favorite=favorite):
+                sheet = dict(greg(favorite, underdog, datetime(2026, 12, 9)),
+                             matchup=f"{away} at {home}", total=145.0)
+                event = line(away, home, tip=tip)
+                picks = self.generator.generate_picks([sheet], [event])
+                self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"])
+                                  for p in picks], [(away, home, 149.5)])
+                spread = self.match(sheet, [event], market="spread")
+                self.assertEqual(spread["spread"], 6.5)
+                self.assertIs(self.generator.sportsbook_favorite_is_home(sheet, spread),
+                              favorite_is_home)
+
+    def test_december_9_aliases_reject_other_schools(self):
+        cases = [
+            ("Georgia South", "Wofford", "Georgia State Panthers", "Wofford Terriers"),
+            ("South Floirda", "Jacksonville", "Jacksonville State Gamecocks", "South Florida Bulls"),
+            ("South Floirda", "Jacksonville", "Jacksonville Dolphins", "Florida Gators"),
+        ]
+        for favorite, underdog, away, home in cases:
+            with self.subTest(away=away, home=home):
+                sheet = greg(favorite, underdog, datetime(2026, 12, 9))
+                self.assertIsNone(self.match(sheet, [line(away, home, tip="2026-12-10T00:00:00Z")]))
+
     def test_logged_report_regressions(self):
         for day, favorite, underdog, events, expected in HISTORICAL:
             with self.subTest(day=day, favorite=favorite, underdog=underdog):

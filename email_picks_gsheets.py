@@ -132,6 +132,18 @@ def spread_comparison_line(game, sportsbook_game):
     return f"Spread ({team}): Greg {greg_text} | {book} {fan_duel_text}\n"
 
 
+def format_tipoff(game_time):
+    game_time_str = "Tipoff TBD"
+    try:
+        tipoff = datetime.fromisoformat(game_time.replace('Z', '+00:00'))
+        if tipoff.tzinfo is not None:
+            central_tipoff = tipoff.astimezone(ZoneInfo('America/Chicago'))
+            game_time_str = central_tipoff.strftime('%I:%M %p').lstrip('0') + ' CT'
+    except (AttributeError, ValueError):
+        pass
+    return game_time_str
+
+
 def get_picks_text(report_date=None):
     """Get picks as formatted text."""
     # Download Greg's Google Sheet
@@ -256,7 +268,8 @@ def get_picks_text(report_date=None):
         status = f"🔥 {pick['pick']} {pick['sportsbook_total']:.1f}" if pick.get('triggered') else f"PASS · Total {pick['sportsbook_total']:.1f}"
         book = pick.get('bookmaker_title', pick['bookmaker'])
         text += f"**{rank}. {status}**\n"
-        text += f"{clean_team_name(pick['away_team'])} @ {clean_team_name(pick['home_team'])}\n"
+        game_time_str = format_tipoff(pick.get('game_time'))
+        text += f"{clean_team_name(pick['away_team'])} @ {clean_team_name(pick['home_team'])} • {game_time_str}\n"
         text += f"Greg {pick['gregs_total']:.1f} | {book} {pick['sportsbook_total']:.1f} | **Gap {abs(pick['edge']):.1f} pts**\n\n"
 
     # Display TOP SPREAD EDGES (major conferences only)
@@ -266,14 +279,7 @@ def get_picks_text(report_date=None):
         text += "─"*16 + "\n\n"
 
         for i, pick in enumerate(top_spread_picks, 1):
-            game_time_str = "Tipoff TBD"
-            try:
-                tipoff = datetime.fromisoformat(pick.get('game_time', '').replace('Z', '+00:00'))
-                if tipoff.tzinfo is not None:
-                    central_tipoff = tipoff.astimezone(ZoneInfo('America/Chicago'))
-                    game_time_str = central_tipoff.strftime('%I:%M %p').lstrip('0') + ' CT'
-            except (AttributeError, ValueError):
-                pass
+            game_time_str = format_tipoff(pick.get('game_time'))
 
             # Format as "Away @ Home" with clean names
             away = clean_team_name(pick.get('away_team', ''))

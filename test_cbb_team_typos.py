@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime
 
 from daily_picks_generator import DailyPicksGenerator
-from email_picks_gsheets import spread_comparison_line
+from email_picks_gsheets import format_tipoff, spread_comparison_line
 
 
 DAY = datetime(2026, 12, 5)
@@ -128,6 +128,41 @@ class ReportTeamTypoTests(unittest.TestCase):
             with self.subTest(away=away, home=home):
                 sheet = greg(favorite, underdog, datetime(2026, 12, 9))
                 self.assertIsNone(self.match(sheet, [line(away, home, tip="2026-12-10T00:00:00Z")]))
+
+    def test_december_10_pending_games_through_generator(self):
+        cases = [
+            ("Iowa", "Iowa St", "Iowa State Cyclones", "Iowa Hawkeyes",
+             "2026-12-11T00:00:00Z", "6:00 PM CT", "+6.5"),
+            ("Loyola IL", "Howard", "Loyola (Chi) Ramblers", "Howard Bison",
+             "2026-12-11T01:00:00Z", "7:00 PM CT", "-6.5"),
+        ]
+        for favorite, underdog, away, home, tip, central, expected in cases:
+            with self.subTest(favorite=favorite):
+                sheet = dict(greg(favorite, underdog, datetime(2026, 12, 10)),
+                             matchup=f"{away} at {home}", total=145.0)
+                event = dict(line(away, home, tip=tip), bookmaker_title="FanDuel")
+                picks = self.generator.generate_picks([sheet], [event])
+                self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                   format_tipoff(p["game_time"])) for p in picks],
+                                 [(away, home, 149.5, central)])
+                spread = self.match(sheet, [event], market="spread")
+                self.assertIsNotNone(spread)
+                self.assertIn(f"FanDuel {expected}", spread_comparison_line(sheet, spread))
+                reversed_sheet = dict(sheet, favorite=underdog, underdog=favorite)
+                expected_reversed = f"{-float(expected):+.1f}"
+                self.assertIn(f"FanDuel {expected_reversed}",
+                              spread_comparison_line(reversed_sheet, spread))
+
+    def test_december_10_similar_school_names_stay_distinct(self):
+        from scores_fetcher import ScoresFetcher
+        matcher = ScoresFetcher()
+        for left, right in [
+            ("Iowa", "Iowa State Cyclones"), ("Iowa", "Northern Iowa Panthers"),
+            ("Loyola (Chi) Ramblers", "Loyola Maryland Greyhounds"),
+            ("Loyola (Chi) Ramblers", "Loyola Marymount Lions"),
+        ]:
+            with self.subTest(left=left, right=right):
+                self.assertFalse(matcher._teams_match(left, right))
 
     def test_logged_report_regressions(self):
         for day, favorite, underdog, events, expected in HISTORICAL:

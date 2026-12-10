@@ -470,6 +470,8 @@ class ScoresFetcher:
             'central connecticut state': 'central connecticut', 'ccsu': 'central connecticut',
             'loyola md': 'loyola maryland', 'loyola maryland': 'loyola maryland',
             'loyola il': 'loyola chicago', 'loyola chicago': 'loyola chicago',
+            'loyola chi': 'loyola chicago',
+            'iowa': 'iowa', 'iowa state': 'iowa state',
             'md east shore': 'maryland eastern shore', 'maryland eastern shore': 'maryland eastern shore',
             'no carolina a and t': 'north carolina a and t',
             'north carolina a and t': 'north carolina a and t',

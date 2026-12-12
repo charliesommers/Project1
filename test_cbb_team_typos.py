@@ -164,6 +164,46 @@ class ReportTeamTypoTests(unittest.TestCase):
             with self.subTest(left=left, right=right):
                 self.assertFalse(matcher._teams_match(left, right))
 
+    def test_december_12_pending_games_through_generator(self):
+        cases = [
+            ("N Hampshire", "Dartmouth", "Dartmouth Big Green", "New Hampshire Wildcats",
+             "18:00:00", "12:00 PM CT", "+6.5"),
+            ("Furman", "N Carolina A&T", "North Carolina A&T Aggies", "Furman Paladins",
+             "21:00:00", "3:00 PM CT", "+6.5"),
+            ("Oklahoma St", "Oklahoma", "Oklahoma St Cowboys", "Oklahoma Sooners",
+             "19:30:18", "1:30 PM CT", "-6.5"),
+        ]
+        for favorite, underdog, away, home, tip, central, expected in cases:
+            with self.subTest(favorite=favorite):
+                sheet = dict(greg(favorite, underdog, datetime(2026, 12, 12)),
+                             matchup=f"{away} at {home}", total=145.0)
+                event = dict(line(away, home, tip=f"2026-12-12T{tip}Z"), bookmaker_title="FanDuel")
+                picks = self.generator.generate_picks([sheet], [event])
+                self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                   format_tipoff(p["game_time"])) for p in picks],
+                                 [(away, home, 149.5, central)])
+                for s, sign in [(sheet, expected),
+                                (dict(sheet, favorite=underdog, underdog=favorite),
+                                 f"{-float(expected):+.1f}")]:
+                    spread = self.match(s, [event], market="spread")
+                    self.assertIsNotNone(spread)
+                    self.assertIn(f"FanDuel {sign}", spread_comparison_line(s, spread))
+                    self.assertIsNone(self.match(s, [{**event, "spread": None}], market="spread"))
+
+    def test_december_12_similar_school_names_stay_distinct(self):
+        from scores_fetcher import ScoresFetcher
+        matcher = ScoresFetcher()
+        for left, right in [
+            ("Oklahoma", "Oklahoma St Cowboys"),
+            ("Oklahoma St", "Oklahoma Sooners"),
+            ("New Hampshire", "Southern New Hampshire Penmen"),
+            ("Dartmouth", "UMass Dartmouth Corsairs"),
+            ("N Carolina A&T", "North Carolina Tar Heels"),
+            ("N Carolina A&T", "North Carolina Central Eagles"),
+        ]:
+            with self.subTest(left=left, right=right):
+                self.assertFalse(matcher._teams_match(left, right))
+
     def test_logged_report_regressions(self):
         for day, favorite, underdog, events, expected in HISTORICAL:
             with self.subTest(day=day, favorite=favorite, underdog=underdog):

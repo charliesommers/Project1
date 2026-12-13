@@ -1,6 +1,7 @@
 name: Morning CBB Picks Starter
 
 on:
+  # A push to this branch creates a fresh run when the previous run ages out.
   push:
     branches:
       - 'claude/sports-gambling-picker-2x0yO'

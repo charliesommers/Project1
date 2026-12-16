@@ -204,6 +204,54 @@ class ReportTeamTypoTests(unittest.TestCase):
             with self.subTest(left=left, right=right):
                 self.assertFalse(matcher._teams_match(left, right))
 
+    def test_december_16_pending_totals_through_generator(self):
+        tip = "2026-12-17T00:00:00Z"
+        day = datetime(2026, 12, 16)
+        for favorite, underdog, away, home in [
+            ("Syrcause", "Canisius", "Canisius Golden Griffins", "Syracuse Orange"),
+            ("Queens", "NC Asheville", "UNC Asheville Bulldogs", "Queens University Royals"),
+        ]:
+            with self.subTest(favorite=favorite):
+                sheet = dict(greg(favorite, underdog, day),
+                             matchup=f"{away} at {home}", total=145.0)
+                event = dict(line(away, home, tip=tip), bookmaker_title="FanDuel")
+                total_only = dict(event, spread=None)
+                picks = self.generator.generate_picks([sheet], [total_only])
+                self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                   format_tipoff(p["game_time"])) for p in picks],
+                                 [(away, home, 149.5, "6:00 PM CT")])
+                self.assertIsNone(self.match(sheet, [total_only], market="spread"))
+                self.assertIsNone(self.match(sheet, [dict(event, total=None)], market="total"))
+                for row, sign in [(sheet, "+6.5"),
+                                  (dict(sheet, favorite=underdog, underdog=favorite), "-6.5")]:
+                    spread = self.match(row, [event], market="spread")
+                    self.assertIsNotNone(spread)
+                    self.assertIn(f"FanDuel {sign}", spread_comparison_line(row, spread))
+                next_day = dict(event, commence_time="2026-12-17T06:00:00Z")
+                self.assertIsNone(self.match(sheet, [next_day]))
+                duplicate = dict(event, commence_time="2026-12-17T01:00:00Z")
+                self.assertIsNone(self.match(sheet, [event, duplicate]))
+
+    def test_december_16_aliases_preserve_distinct_schools(self):
+        from scores_fetcher import ScoresFetcher
+        matcher = ScoresFetcher()
+        for left, right in [
+            ("Queens", "Queens College Knights"),
+            ("Queens", "Queens University of Charlotte Royals"),
+            ("NC Asheville", "North Carolina Asheville Bulldogs"),
+            ("NC Asheville", "UNC Greensboro Spartans"),
+            ("NC Asheville", "UNC Wilmington Seahawks"),
+            ("NC Asheville", "North Carolina Tar Heels"),
+            ("NC Asheville", "NC State Wolfpack"),
+            ("Syrcause", "Syracuse University"),
+            ("Syrcause", "Syracuse Orangemen"),
+        ]:
+            with self.subTest(left=left, right=right):
+                expected = right in ("Queens University of Charlotte Royals",
+                                     "North Carolina Asheville Bulldogs", "Syracuse University",
+                                     "Syracuse Orangemen")
+                self.assertIs(matcher._teams_match(left, right), expected)
+
     def test_logged_report_regressions(self):
         for day, favorite, underdog, events, expected in HISTORICAL:
             with self.subTest(day=day, favorite=favorite, underdog=underdog):

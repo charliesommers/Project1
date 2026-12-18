@@ -558,6 +558,15 @@ class ScoresFetcher:
             'prebysterian': 'presbyterian',
             'prebyterian': 'presbyterian',
             'presbyterian': 'presbyterian',
+            # Exact names from the December 18 CBB slate and odds feed.
+            'southern indy': 'southern indiana',
+            'william and mary': 'william and mary',
+            'wiill and mary': 'william and mary',
+            'william and mary tribe': 'william and mary',
+            'richmond': 'richmond',
+            'richmond spiders': 'richmond',
+            'vanderbilt': 'vanderbilt',
+            'vanderbilt commodores': 'vanderbilt',
             # Exact names from the December 16 CBB slate and odds feed.
             'syrcause': 'syracuse',
             'syracuse': 'syracuse',

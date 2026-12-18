@@ -252,6 +252,49 @@ class ReportTeamTypoTests(unittest.TestCase):
                                      "Syracuse Orangemen")
                 self.assertIs(matcher._teams_match(left, right), expected)
 
+    def test_december_18_pending_totals_through_generator(self):
+        day = datetime(2026, 12, 18)
+        cases = [
+            ("Vanderbilt", "Southern Indy", "Southern Indiana Screaming Eagles",
+             "Vanderbilt Commodores", "2026-12-18T22:00:00Z", "4:00 PM CT"),
+            ("Richmond", "Wiill & Mary", "William & Mary Tribe",
+             "Richmond Spiders", "2026-12-19T00:00:00Z", "6:00 PM CT"),
+        ]
+        for favorite, underdog, away, home, tip, central in cases:
+            with self.subTest(favorite=favorite):
+                sheet = dict(greg(favorite, underdog, day),
+                             matchup=f"{away} at {home}", total=145.0)
+                event = dict(line(away, home, tip=tip), bookmaker_title="FanDuel")
+                total_only = dict(event, spread=None)
+                picks = self.generator.generate_picks([sheet], [total_only])
+                self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                   format_tipoff(p["game_time"])) for p in picks],
+                                 [(away, home, 149.5, central)])
+                self.assertIsNone(self.match(sheet, [total_only], market="spread"))
+                spread = self.match(sheet, [event], market="spread")
+                self.assertIsNotNone(spread)
+                self.assertTrue(self.generator.sportsbook_favorite_is_home(sheet, spread))
+                self.assertIn("FanDuel +6.5", spread_comparison_line(sheet, spread))
+                reversed_sheet = dict(sheet, favorite=underdog, underdog=favorite)
+                reverse_spread = self.match(reversed_sheet, [event], market="spread")
+                self.assertIsNotNone(reverse_spread)
+                self.assertIn("FanDuel -6.5", spread_comparison_line(reversed_sheet, reverse_spread))
+                self.assertIsNone(self.match(sheet, [dict(event, commence_time="2026-12-19T06:00:00Z")]))
+                self.assertIsNone(self.match(sheet, [event, dict(event, commence_time="2026-12-19T01:00:00Z")]))
+
+    def test_december_18_aliases_preserve_distinct_schools(self):
+        from scores_fetcher import ScoresFetcher
+        matcher = ScoresFetcher()
+        for left, right in [
+            ("Southern Indy", "Indiana Hoosiers"),
+            ("Southern Indy", "Indiana St Sycamores"),
+            ("Wiill & Mary", "Mount St. Mary's Mountaineers"),
+            ("Wiill & Mary", "William Penn Statesmen"),
+            ("Richmond", "Richmond Community College"),
+        ]:
+            with self.subTest(left=left, right=right):
+                self.assertFalse(matcher._teams_match(left, right))
+
     def test_logged_report_regressions(self):
         for day, favorite, underdog, events, expected in HISTORICAL:
             with self.subTest(day=day, favorite=favorite, underdog=underdog):

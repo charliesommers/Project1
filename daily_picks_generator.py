@@ -3,10 +3,20 @@ Daily Picks Generator
 Generates betting recommendations based on Greg's totals vs sportsbook totals
 FOCUS: Totals only (Over/Under), no spread betting
 """
+import math
 import pandas as pd
 from typing import Dict, List, Optional
 from datetime import datetime
 from team_conferences import get_conference
+
+
+def valid_full_game_total(value):
+    """Reject obvious non-totals without imposing a typical scoring range."""
+    try:
+        number = float(value)
+        return math.isfinite(number) and number >= 50
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 class DailyPicksGenerator:
@@ -194,7 +204,10 @@ class DailyPicksGenerator:
                 continue
 
             # Get totals
-            gregs_total = gregs_game['total']
+            gregs_total = gregs_game.get('total')
+            if not valid_full_game_total(gregs_total):
+                continue
+            gregs_total = float(gregs_total)
             sportsbook_total = sportsbook_game.get('total')
 
             if not sportsbook_total:

@@ -558,6 +558,10 @@ class ScoresFetcher:
             'prebysterian': 'presbyterian',
             'prebyterian': 'presbyterian',
             'presbyterian': 'presbyterian',
+            # Exact aliases from the December 19 CBB slate.
+            'tenn tech': 'tennessee tech',
+            'tennessee tech': 'tennessee tech',
+            'can arkanasas': 'central arkansas',
             # Exact names from the December 18 CBB slate and odds feed.
             'southern indy': 'southern indiana',
             'william and mary': 'william and mary',

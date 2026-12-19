@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from gregs_cbb_parser import GregsCBBParser
 from odds_fetcher import OddsFetcher
-from daily_picks_generator import DailyPicksGenerator
+from daily_picks_generator import DailyPicksGenerator, valid_full_game_total
 
 
 # Greg's Google Sheets ID (from VSIN website)
@@ -217,7 +217,16 @@ def get_picks_text(report_date=None):
 
     # Find games WITHOUT odds
     games_with_picks = set(pick['matchup'] for pick in picks_with_odds)
-    games_without_odds = [game for game in games if game['matchup'] not in games_with_picks]
+    flagged_totals = {game['matchup'] for game in games if not valid_full_game_total(game.get('total'))}
+    for game in games:
+        if game['matchup'] in flagged_totals:
+            print(f"Warning: withheld suspect full-game total {game.get('total')!r} for {game['matchup']}")
+    games_without_odds = [
+        game for game in games if game['matchup'] not in games_with_picks | flagged_totals
+    ]
+    games_without_comparison = games_without_odds + [
+        game for game in games if game['matchup'] in flagged_totals
+    ]
 
     print(f"\nMATCHING RESULTS:")
     print(f"✓ Games with odds: {len(picks_with_odds)}")
@@ -255,6 +264,8 @@ def get_picks_text(report_date=None):
     text += "**Daily CBB Report • FanDuel first**\n\n"
     text += f"{len(picks_with_odds)} games with odds\n"
     text += f"{len(games_without_odds)} pending\n"
+    if flagged_totals:
+        text += f"{len(flagged_totals)} Greg totals flagged for review\n"
     fallback_count = sum(p.get("bookmaker") != "fanduel" for p in picks_with_odds)
     text += f"{fallback_count} totals supplied by fallback books\n"
 
@@ -319,7 +330,7 @@ def get_picks_text(report_date=None):
         })
 
     # Add games without odds (pending) - sort alphabetically at bottom (Bet365 style)
-    for idx, game in enumerate(games_without_odds):
+    for game in games_without_comparison:
         # Put ALL pending games at the very bottom (after all timed games)
         # Sort alphabetically by away team
 
@@ -418,13 +429,25 @@ def get_picks_text(report_date=None):
 
             matchup_display = f"{away} @ {home}"
 
-            text += f"⏳ PENDING\n"
+            flagged = game['matchup'] in flagged_totals
+            text += "⚠️ TOTAL FLAGGED\n" if flagged else "⏳ PENDING\n"
             book_game = generator._match_game(game, all_sportsbook_data)
             tipoff = "TBD"
             if book_game and book_game.get("commence_time"):
                 tipoff = datetime.fromisoformat(book_game["commence_time"].replace("Z", "+00:00")).astimezone(ZoneInfo("America/Chicago")).strftime("%I:%M %p")
+            if flagged:
+                book_game = book_game or generator._match_game(game, all_sportsbook_data, required_market="spread")
+                if book_game:
+                    away = clean_team_name(book_game.get('away_team', ''))
+                    home = clean_team_name(book_game.get('home_team', ''))
+                    if away and home:
+                        matchup_display = f"{away} @ {home}"
+                    tipoff = format_tipoff(book_game.get('commence_time'))
             text += f"{matchup_display} • {tipoff}\n"
-            text += f"Greg's Total: {game['total']:.1f}\n"
+            if flagged:
+                text += "Greg's total flagged for review; omitted from Total Gaps.\n"
+            else:
+                text += f"Greg's Total: {game['total']:.1f}\n"
 
         greg_game = games_by_matchup[item["data"]["matchup"]]
         sportsbook_game = generator._match_game(greg_game, all_sportsbook_data, required_market="spread")

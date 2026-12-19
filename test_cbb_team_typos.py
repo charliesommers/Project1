@@ -295,6 +295,62 @@ class ReportTeamTypoTests(unittest.TestCase):
             with self.subTest(left=left, right=right):
                 self.assertFalse(matcher._teams_match(left, right))
 
+    def test_december_19_pending_totals(self):
+        day = datetime(2026, 12, 19)
+        for favorite, underdog, away, home, utc, ct in [
+            ("Tenn Tech", "Citadel", "Tennessee Tech Golden Eagles", "The Citadel Bulldogs",
+             "2026-12-19T18:00:00Z", "12:00 PM CT"),
+            ("Can Arkanasas", "Oral Roberts", "Central Arkansas Bears", "Oral Roberts Golden Eagles",
+             "2026-12-20T01:00:00Z", "7:00 PM CT"),
+        ]:
+            with self.subTest(favorite=favorite):
+                game = dict(greg(favorite, underdog, day), matchup=f"{away} at {home}", total=145.0)
+                book = dict(line(away, home, tip=utc), bookmaker_title="FanDuel")
+                picks = self.generator.generate_picks([game], [dict(book, spread=None)])
+                self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                   format_tipoff(p["game_time"])) for p in picks],
+                                 [(away, home, 149.5, ct)])
+                self.assertIsNone(self.match(game, [dict(book, spread=None)], market="spread"))
+                spread = self.match(game, [book], market="spread")
+                self.assertIsNotNone(spread)
+                self.assertIn("FanDuel -6.5", spread_comparison_line(game, spread))
+                self.assertIsNone(self.match(game, [dict(book, commence_time="2026-12-20T06:00:00Z")]))
+
+    def test_december_19_aliases_preserve_distinct_schools(self):
+        from scores_fetcher import ScoresFetcher
+        matcher = ScoresFetcher()
+        for left, right in [
+            ("Tenn Tech", "Tennessee Volunteers"), ("Tenn Tech", "Tennessee State Tigers"),
+            ("Can Arkanasas", "Arkansas Razorbacks"), ("Can Arkanasas", "Arkansas State Red Wolves"),
+        ]:
+            self.assertFalse(matcher._teams_match(left, right))
+
+    def test_suspect_full_game_total_keeps_spread_and_tipoff_in_report(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        from email_picks_gsheets import get_picks_text
+        day = datetime(2026, 12, 19)
+        bad = dict(greg("VCU", "Mississippi State", day), matchup="VCU vs Mississippi State", total=15.5)
+        good = dict(greg("Iowa", "Drake", day), matchup="Iowa vs Drake", total=151.0)
+        book = line("VCU", "Mississippi State", tip="2026-12-19T20:01:00Z", total=144.5)
+        good_book = line("Iowa", "Drake", tip="2026-12-19T21:00:00Z", total=149.5)
+        with (patch("email_picks_gsheets.download_gregs_sheet", return_value="offline.xlsx"),
+              patch("email_picks_gsheets.GregsCBBParser") as parser,
+              patch("email_picks_gsheets.OddsFetcher") as fetcher,
+              redirect_stdout(io.StringIO()) as log):
+            parser.return_value.parse_all_sheets.return_value = [bad, good]
+            fetcher.return_value.fetch_ncaab_odds_all_bookmakers.return_value = [book, good_book]
+            report = get_picks_text("2026-12-19")
+        totals = report.split("TOP 20 TOTAL GAPS", 1)[1].split("TOP 20 SPREAD GAPS", 1)[0]
+        self.assertNotIn("VCU", totals)
+        self.assertIn("Iowa", totals)
+        self.assertIn("Greg's total flagged for review", report)
+        self.assertIn("VCU @ Mississippi State • 2:01 PM CT", report)
+        self.assertIn("Spread (VCU): Greg -4.5 | fanduel -6.5", report)
+        self.assertIn("15.5", log.getvalue())
+        self.assertNotIn("15.5", report)
+
     def test_logged_report_regressions(self):
         for day, favorite, underdog, events, expected in HISTORICAL:
             with self.subTest(day=day, favorite=favorite, underdog=underdog):

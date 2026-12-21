@@ -27,6 +27,54 @@ class ReportTeamTypoTests(unittest.TestCase):
     def match(self, sheet, books=None, market="total"):
         return self.generator._match_game(sheet, [self.event] if books is None else books, market)
 
+    def test_december_21_known_spelling_rows(self):
+        date = datetime(2026, 12, 21)
+        tip = "2026-12-22T00:00:00Z"
+        cases = [
+            ("Bradley", "North Iowa", "Bradley Braves", "Northern Iowa Panthers"),
+            ("Cal Bapist", "Purdue", "California Baptist Lancers", "Purdue Boilermakers"),
+            ("McNeese", "East Tex A&M", "McNeese Cowboys", "East Texas A&M Lions"),
+        ]
+        for favorite, underdog, away, home in cases:
+            with self.subTest(sheet=(favorite, underdog)):
+                sheet = greg(favorite, underdog, date)
+                event = line(away, home, tip=tip)
+                result = self.match(sheet, [event])
+                self.assertIsNotNone(result)
+                self.assertEqual(result["home_team"], home)
+                self.assertFalse(self.generator.sportsbook_favorite_is_home(sheet, result))
+
+    def test_december_21_does_not_cross_school_identities(self):
+        date = datetime(2026, 12, 21)
+        tip = "2026-12-22T00:00:00Z"
+        for alias, opponent, away, decoy in [
+            ("North Iowa", "Bradley", "Bradley Braves", "Iowa Hawkeyes"),
+            ("North Iowa", "Bradley", "Bradley Braves", "Iowa State Cyclones"),
+            ("East Tex A&M", "McNeese", "McNeese Cowboys", "Texas A&M Aggies"),
+            ("East Tex A&M", "McNeese", "McNeese Cowboys", "Texas A&M Corpus Christi Islanders"),
+        ]:
+            with self.subTest(decoy=decoy):
+                self.assertIsNone(self.match(greg(opponent, alias, date), [line(away, decoy, tip=tip)]))
+
+    def test_december_21_neutral_site_orientation_and_missing_market(self):
+        date = datetime(2026, 12, 21)
+        tip = "2026-12-22T00:00:00Z"
+        for favorite, underdog, away, home in [
+            ("Howard", "Omaha", "Omaha Mavericks", "Howard Bison"),
+            ("Kent St", "UTEP", "UTEP Miners", "Kent State Golden Flashes"),
+        ]:
+            with self.subTest(sheet=(favorite, underdog)):
+                sheet = greg(favorite, underdog, date)
+                fanduel = line(away, home, tip=tip, total=None)
+                alternate = line(away, home, tip=tip, bookmaker="draftkings")
+                self.assertIsNone(self.match(sheet, []))
+                self.assertIsNone(self.match(sheet, [fanduel]))
+                total = self.match(sheet, [fanduel, alternate])
+                self.assertEqual(total["source_bookmaker"], "draftkings")
+                spread = self.match(sheet, [fanduel, alternate], market="spread")
+                self.assertEqual(spread["source_bookmaker"], "fanduel")
+                self.assertTrue(self.generator.sportsbook_favorite_is_home(sheet, spread))
+
     def test_new_single_letter_errors(self):
         for typo in ("Northrn Colorado", "Northern Coloradoo", "Northern Colprado", "Northern Colroado"):
             with self.subTest(typo=typo):

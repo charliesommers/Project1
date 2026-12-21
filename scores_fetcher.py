@@ -558,6 +558,14 @@ class ScoresFetcher:
             'prebysterian': 'presbyterian',
             'prebyterian': 'presbyterian',
             'presbyterian': 'presbyterian',
+            # Exact identities from the December 21 CBB slate.
+            'north iowa': 'northern iowa',
+            'northern iowa': 'northern iowa',
+            'cal bapist': 'california baptist',
+            'east tex a and m': 'east texas a and m',
+            'east texas a and m': 'east texas a and m',
+            'texas a and m commerce': 'east texas a and m',
+            'texas a and m': 'texas a and m',
             # Exact aliases from the December 19 CBB slate.
             'tenn tech': 'tennessee tech',
             'tennessee tech': 'tennessee tech',

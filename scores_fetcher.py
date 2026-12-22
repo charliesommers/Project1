@@ -558,6 +558,25 @@ class ScoresFetcher:
             'prebysterian': 'presbyterian',
             'prebyterian': 'presbyterian',
             'presbyterian': 'presbyterian',
+            # December 22: distinguish schools with overlapping state names.
+            'cent florida': 'central florida',
+            'cen florida': 'central florida',
+            'central florida': 'central florida',
+            'ucf': 'central florida',
+            'ole miss': 'mississippi',
+            'mississippi': 'mississippi',
+            'southern miss': 'southern mississippi',
+            'southern mississippi': 'southern mississippi',
+            'mississippi state': 'mississippi state',
+            'lsu': 'louisiana state',
+            'louisiana state': 'louisiana state',
+            'louisiana': 'louisiana',
+            'louisiana lafayette': 'louisiana',
+            'ul lafayette': 'louisiana',
+            'ull': 'louisiana',
+            'louisiana monroe': 'louisiana monroe',
+            'ul monroe': 'louisiana monroe',
+            'ulm': 'louisiana monroe',
             # Exact identities from the December 21 CBB slate.
             'north iowa': 'northern iowa',
             'northern iowa': 'northern iowa',
@@ -653,7 +672,7 @@ class ScoresFetcher:
             'beth cookman': 'bethune cookman',
             'bethune cookman': 'bethune cookman',
         })
-        extra_mascots += ['bulls', 'norse', 'argonauts', 'blue hose', 'royals', 'golden grizzlies']
+        extra_mascots += ['bulls', 'norse', 'argonauts', 'blue hose', 'royals', 'golden grizzlies', 'warhawks']
         name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
         name = name.replace("&", " and ").replace("-", " ")
         name = re.sub(r"[^a-z0-9 ]", "", name)

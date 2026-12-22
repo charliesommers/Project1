@@ -27,6 +27,67 @@ class ReportTeamTypoTests(unittest.TestCase):
     def match(self, sheet, books=None, market="total"):
         return self.generator._match_game(sheet, [self.event] if books is None else books, market)
 
+    def test_december_22_pending_totals_and_orientation(self):
+        day = datetime(2026, 12, 22)
+        cases = [
+            ("Cent Florida", "Towson", "Towson Tigers", "UCF Knights",
+             "18:00:00", "12:00 PM CT"),
+            ("Ole Miss", "Southern Miss", "Southern Miss Golden Eagles", "Ole Miss Rebels",
+             "21:00:00", "3:00 PM CT"),
+            ("LSU", "Louisiana", "Louisiana Ragin' Cajuns", "LSU Tigers",
+             "23:00:00", "5:00 PM CT"),
+        ]
+        for favorite, underdog, away, home, tip, central in cases:
+            for f, d, side in [(favorite, underdog, True), (underdog, favorite, False)]:
+                with self.subTest(favorite=f, underdog=d):
+                    sheet = dict(greg(f, d, day), matchup=f"{home} vs {away}", total=145.0)
+                    event = dict(line(away, home, tip=f"2026-12-22T{tip}Z"), bookmaker_title="FanDuel")
+                    picks = self.generator.generate_picks([sheet], [dict(event, spread=None)])
+                    self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                       format_tipoff(p["game_time"])) for p in picks],
+                                     [(away, home, 149.5, central)])
+                    self.assertIsNone(self.match(sheet, [dict(event, spread=None)], market="spread"))
+                    self.assertIsNone(self.match(sheet, [dict(event, total=None)], market="total"))
+                    book = self.match(sheet, [event], market="spread")
+                    self.assertIsNotNone(book)
+                    self.assertIs(self.generator.sportsbook_favorite_is_home(sheet, book), side)
+                    sign = "+6.5" if side else "-6.5"
+                    self.assertIn(f"FanDuel {sign}", spread_comparison_line(sheet, book))
+                    dk = dict(event, source_bookmaker="draftkings")
+                    fd_no_total = dict(event, total=None)
+                    self.assertEqual(self.match(sheet, [dk, fd_no_total])["source_bookmaker"], "draftkings")
+                    self.assertEqual(self.match(sheet, [dk, fd_no_total], market="spread")["source_bookmaker"], "fanduel")
+                    self.assertIsNone(self.match(sheet, [dict(event, commence_time="2026-12-23T06:00:00Z")]))
+
+    def test_december_22_school_identities(self):
+        from scores_fetcher import ScoresFetcher
+        matcher = ScoresFetcher()
+        for alias, name in [
+            ("Cent Florida", "UCF Knights"), ("Central Florida", "UCF Knights"),
+            ("Mississippi", "Ole Miss Rebels"),
+            ("Southern Mississippi", "Southern Miss Golden Eagles"),
+            ("Louisiana State", "LSU Tigers"),
+            ("Louisiana Lafayette", "Louisiana Ragin' Cajuns"),
+            ("UL Lafayette", "Louisiana Ragin' Cajuns"),
+            ("ULM", "Louisiana Monroe Warhawks"),
+        ]:
+            with self.subTest(alias=alias, name=name):
+                self.assertTrue(matcher._teams_match(alias, name))
+                self.assertTrue(matcher._teams_match(name, alias))
+        for alias, decoy in [
+            ("Cent Florida", "Florida Gators"), ("UCF", "South Florida Bulls"),
+            ("Central Florida", "Florida State Seminoles"),
+            ("Ole Miss", "Southern Miss Golden Eagles"),
+            ("Mississippi", "Mississippi State Bulldogs"),
+            ("Southern Mississippi", "Mississippi Valley State Delta Devils"),
+            ("Louisiana", "LSU Tigers"), ("Louisiana", "Louisiana Tech Bulldogs"),
+            ("Louisiana", "UL Monroe Warhawks"), ("Louisiana", "Southeastern Louisiana Lions"),
+            ("UL Lafayette", "Louisiana Monroe Warhawks"),
+        ]:
+            with self.subTest(alias=alias, decoy=decoy):
+                self.assertFalse(matcher._teams_match(alias, decoy))
+                self.assertFalse(matcher._teams_match(decoy, alias))
+
     def test_december_21_known_spelling_rows(self):
         date = datetime(2026, 12, 21)
         tip = "2026-12-22T00:00:00Z"

@@ -653,6 +653,7 @@ class ScoresFetcher:
             'southern utah': 'southern utah',
             'colorado': 'colorado',
             'colorado state': 'colorado state',
+            'se lousiana': 'southeastern louisiana',  # December 23 report
             'se louisiana': 'southeastern louisiana',
             'southeastern louisiana': 'southeastern louisiana',
             'incarante word': 'incarnate word',

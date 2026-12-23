@@ -27,6 +27,35 @@ class ReportTeamTypoTests(unittest.TestCase):
     def match(self, sheet, books=None, market="total"):
         return self.generator._match_game(sheet, [self.event] if books is None else books, market)
 
+    def test_december_23_pending_total_previous_central_date(self):
+        day = datetime(2026, 12, 23)
+        event = dict(line("SE Louisiana Lions", "Dayton Flyers",
+                          tip="2026-12-24T00:00:00Z"), bookmaker_title="FanDuel")
+        for favorite, underdog, home, sign in [
+            ("Dayton", "SE Lousiana", True, "+6.5"),
+            ("SE Lousiana", "Dayton", False, "-6.5"),
+        ]:
+            with self.subTest(favorite=favorite):
+                game = dict(greg(favorite, underdog, day), matchup="Dayton vs SE Lousiana", total=145.0)
+                picks = self.generator.generate_picks([game], [dict(event, spread=None)])
+                self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                   format_tipoff(p["game_time"])) for p in picks],
+                                 [("SE Louisiana Lions", "Dayton Flyers", 149.5, "6:00 PM CT")])
+                spread = self.match(game, [event], market="spread")
+                self.assertIsNotNone(spread)
+                self.assertIs(self.generator.sportsbook_favorite_is_home(game, spread), home)
+                self.assertIn(f"FanDuel {sign}", spread_comparison_line(game, spread))
+                self.assertIsNone(self.match(game, [dict(event, spread=None)], market="spread"))
+                self.assertIsNone(self.match(game, [dict(event, total=None)], market="total"))
+                dk = dict(event, source_bookmaker="draftkings")
+                fd = dict(event, total=None)
+                self.assertEqual(self.match(game, [dk, fd])["source_bookmaker"], "draftkings")
+                self.assertEqual(self.match(game, [dk, fd], market="spread")["source_bookmaker"], "fanduel")
+                self.assertIsNone(self.match(dict(game, date=datetime(2026, 12, 24)), [event]))
+                for school in ["Louisiana Ragin' Cajuns", "LSU Tigers", "UL Monroe Warhawks",
+                               "Louisiana Tech Bulldogs", "Southern Jaguars"]:
+                    self.assertIsNone(self.match(game, [dict(event, away_team=school)]))
+
     def test_december_22_pending_totals_and_orientation(self):
         day = datetime(2026, 12, 22)
         cases = [

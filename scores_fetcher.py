@@ -484,6 +484,9 @@ class ScoresFetcher:
             'southern indiana': 'southern indiana',
             'iu indy': 'iu indianapolis', 'iu indianapolis': 'iu indianapolis', 'iupui': 'iu indianapolis',
             'so dakota state': 'south dakota state', 'south dakota state': 'south dakota state',
+            's dakota state': 'south dakota state',  # December 29 report
+            'nevada': 'nevada', 'nevada wolf pack': 'nevada',
+            'unlv': 'unlv', 'nevada las vegas': 'unlv',
             'fair dickinson': 'fairleigh dickinson', 'fairleigh dickinson': 'fairleigh dickinson',
             'massachuestts': 'massachusetts', 'massachusetts': 'massachusetts', 'umass': 'massachusetts',
             'cal baptist': 'california baptist', 'california baptist': 'california baptist',

@@ -27,6 +27,41 @@ class ReportTeamTypoTests(unittest.TestCase):
     def match(self, sheet, books=None, market="total"):
         return self.generator._match_game(sheet, [self.event] if books is None else books, market)
 
+    def test_december_30_pending_total_previous_central_date(self):
+        # Historical matchup and tipoff; market values are synthetic.
+        day = datetime(2026, 12, 30)
+        event = dict(line("GW Revolutionaries", "Loyola (Chi) Ramblers",
+                          tip="2026-12-31T01:00:00Z"), bookmaker_title="FanDuel")
+        for favorite, underdog, home, sign in [
+            ("George Wash", "Loyola IL", False, "-6.5"),
+            ("Loyola IL", "George Wash", True, "+6.5"),
+        ]:
+            with self.subTest(favorite=favorite):
+                game = dict(greg(favorite, underdog, day), matchup="George Wash vs Loyola IL", total=145.0)
+                picks = self.generator.generate_picks([game], [dict(event, spread=None)])
+                self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                   format_tipoff(p["game_time"])) for p in picks],
+                                 [("GW Revolutionaries", "Loyola (Chi) Ramblers", 149.5, "7:00 PM CT")])
+                spread = self.match(game, [event], market="spread")
+                self.assertIsNotNone(spread)
+                self.assertIs(self.generator.sportsbook_favorite_is_home(game, spread), home)
+                self.assertIn(f"FanDuel {sign}", spread_comparison_line(game, spread))
+                self.assertIsNone(self.match(game, [dict(event, spread=None)], market="spread"))
+                self.assertIsNone(self.match(game, [dict(event, total=None)], market="total"))
+                dk = dict(event, source_bookmaker="draftkings")
+                fd = dict(event, total=None)
+                self.assertEqual(self.match(game, [dk, fd])["source_bookmaker"], "draftkings")
+                self.assertEqual(self.match(game, [dk, fd], market="spread")["source_bookmaker"], "fanduel")
+                self.assertIsNone(self.match(dict(game, date=datetime(2026, 12, 31)), [event]))
+                for school in ["George Mason Patriots", "Georgetown Hoyas"]:
+                    decoy = dict(event, away_team=school)
+                    self.assertIsNone(self.match(game, [decoy]))
+                    self.assertIs(self.match(game, [decoy, event]), event)
+                for school in ["Loyola Maryland Greyhounds", "Loyola Marymount Lions"]:
+                    decoy = dict(event, home_team=school)
+                    self.assertIsNone(self.match(game, [decoy]))
+                    self.assertIs(self.match(game, [decoy, event]), event)
+
     def test_december_29_pending_total_previous_central_date(self):
         # Actual matchup and tipoff from the report; market values are synthetic.
         day = datetime(2026, 12, 29)

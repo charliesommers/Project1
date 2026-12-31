@@ -27,6 +27,56 @@ class ReportTeamTypoTests(unittest.TestCase):
     def match(self, sheet, books=None, market="total"):
         return self.generator._match_game(sheet, [self.event] if books is None else books, market)
 
+    def test_december_31_pending_totals_and_orientation(self):
+        # Historical matchup labels and tipoffs; market values are synthetic.
+        day = datetime(2026, 12, 31)
+        cases = [
+            ("Will & Mary", "Drexel", "Drexel Dragons", "William & Mary Tribe",
+             "19:00:00", "1:00 PM CT", True, [], ["Saint Mary's Gaels", "Mount St Mary's Mountaineers"]),
+            ("NC Wilimgton", "Campbell", "Campbell Fighting Camels", "UNC Wilmington Seahawks",
+             "19:00:00", "1:00 PM CT", True, [], ["UNC Asheville Bulldogs", "North Carolina Tar Heels", "UNC Greensboro Spartans"]),
+            ("SE Missouri", "East Illinois", "SE Missouri St Redhawks", "Eastern Illinois Panthers",
+             "21:30:00", "3:30 PM CT", False, ["Missouri Tigers", "Missouri St Bears"], ["Western Illinois Leathernecks"]),
+        ]
+        for first, second, away, home, tip, central, first_home, away_decoys, home_decoys in cases:
+            for favorite, underdog, side in [(first, second, first_home), (second, first, not first_home)]:
+                with self.subTest(favorite=favorite, underdog=underdog):
+                    game = dict(greg(favorite, underdog, day), matchup=f"{first} vs {second}", total=145.0)
+                    event = dict(line(away, home, tip=f"2026-12-31T{tip}Z"), bookmaker_title="FanDuel")
+                    picks = self.generator.generate_picks([game], [dict(event, spread=None)])
+                    self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                       format_tipoff(p["game_time"])) for p in picks],
+                                     [(away, home, 149.5, central)])
+                    spread = self.match(game, [event], market="spread")
+                    self.assertIsNotNone(spread)
+                    self.assertIs(self.generator.sportsbook_favorite_is_home(game, spread), side)
+                    sign = "+6.5" if side else "-6.5"
+                    self.assertIn(f"FanDuel {sign}", spread_comparison_line(game, spread))
+                    self.assertIsNone(self.match(game, [dict(event, spread=None)], market="spread"))
+                    self.assertIsNone(self.match(game, [dict(event, total=None)], market="total"))
+                    dk = dict(event, source_bookmaker="draftkings")
+                    fd = dict(event, total=None)
+                    self.assertEqual(self.match(game, [dk, fd])["source_bookmaker"], "draftkings")
+                    self.assertEqual(self.match(game, [dk, fd], market="spread")["source_bookmaker"], "fanduel")
+                    self.assertIsNone(self.match(game, [dict(event, commence_time="2027-01-01T06:00:00Z")]))
+                    self.assertIsNone(self.match(game, [event, dict(event, commence_time="2027-01-01T01:00:00Z")]))
+                    for team_key, decoys in [("away_team", away_decoys), ("home_team", home_decoys)]:
+                        for school in decoys:
+                            decoy = dict(event, **{team_key: school})
+                            self.assertIsNone(self.match(game, [decoy]))
+                            self.assertIs(self.match(game, [decoy, event]), event)
+
+    def test_unc_wilmington_existing_aliases_stay_compatible(self):
+        from scores_fetcher import ScoresFetcher
+        matcher = ScoresFetcher()
+        for alias in ["NC Wilmington", "UNC Wilmington", "North Carolina Wilmington", "NC Wilimgton"]:
+            for feed in ["UNC Wilmington Seahawks", "NC Wilmington Seahawks", "North Carolina Wilmington Seahawks"]:
+                with self.subTest(alias=alias, feed=feed):
+                    self.assertTrue(matcher._teams_match(alias, feed))
+                    self.assertTrue(matcher._teams_match(feed, alias))
+            for decoy in ["UNC Asheville Bulldogs", "North Carolina Tar Heels", "UNC Greensboro Spartans"]:
+                self.assertFalse(matcher._teams_match(alias, decoy))
+
     def test_december_30_pending_total_previous_central_date(self):
         # Historical matchup and tipoff; market values are synthetic.
         day = datetime(2026, 12, 30)

@@ -27,6 +27,81 @@ class ReportTeamTypoTests(unittest.TestCase):
     def match(self, sheet, books=None, market="total"):
         return self.generator._match_game(sheet, [self.event] if books is None else books, market)
 
+    def test_january_2_pending_totals_and_orientation(self):
+        # Historical matchup labels and tipoffs; market values are synthetic.
+        day = datetime(2027, 1, 2)
+        cases = [
+            ("Drexel", "Hamtpon", "Drexel Dragons", "Hampton Pirates",
+             "19:00:00", "1:00 PM CT", False, ["Drexel Hill College"], ["Hampton Sydney Tigers", "Hofstra Pride"]),
+            ("Louisiville", "Stanford", "Stanford Cardinal", "Louisville Cardinals",
+             "23:00:00", "5:00 PM CT", True, ["Samford Bulldogs"], ["Louisiana Ragin Cajuns", "Louisiana Tech Bulldogs"]),
+            ("Texas Southern", "Southern", "Southern Jaguars", "Texas Southern Tigers",
+             "22:00:00", "4:00 PM CT", True, ["Southern Illinois Salukis", "Southern Miss Golden Eagles", "Georgia Southern Eagles"], ["Texas State Bobcats", "Texas Longhorns"]),
+            ("East TX A&M", "Nicholls", "Nicholls St Colonels", "East Texas A&M Lions",
+             "23:00:00", "5:00 PM CT", True, ["Northwestern St Demons"], ["Texas A&M Aggies", "Texas A&M Corpus Christi Islanders"]),
+        ]
+        for first, second, away, home, tip, central, first_home, away_decoys, home_decoys in cases:
+            for favorite, underdog, side in [(first, second, first_home), (second, first, not first_home)]:
+                with self.subTest(favorite=favorite, underdog=underdog):
+                    game = dict(greg(favorite, underdog, day), matchup=f"{first} vs {second}", total=145.0)
+                    event = dict(line(away, home, tip=f"2027-01-02T{tip}Z"), bookmaker_title="FanDuel")
+                    picks = self.generator.generate_picks([game], [dict(event, spread=None)])
+                    self.assertEqual([(p["away_team"], p["home_team"], p["sportsbook_total"],
+                                       format_tipoff(p["game_time"])) for p in picks],
+                                     [(away, home, 149.5, central)])
+                    spread = self.match(game, [event], market="spread")
+                    self.assertIsNotNone(spread)
+                    self.assertIs(self.generator.sportsbook_favorite_is_home(game, spread), side)
+                    sign = "+6.5" if side else "-6.5"
+                    self.assertIn(f"FanDuel {sign}", spread_comparison_line(game, spread))
+                    self.assertIsNone(self.match(game, [dict(event, spread=None)], market="spread"))
+                    self.assertIsNone(self.match(game, [dict(event, total=None)], market="total"))
+                    dk = dict(event, source_bookmaker="draftkings")
+                    fd = dict(event, total=None)
+                    self.assertEqual(self.match(game, [dk, fd])["source_bookmaker"], "draftkings")
+                    self.assertEqual(self.match(game, [dk, fd], market="spread")["source_bookmaker"], "fanduel")
+                    self.assertIsNone(self.match(game, [dict(event, commence_time="2027-01-03T06:00:00Z")]))
+                    self.assertIsNone(self.match(game, [event, dict(event, commence_time="2027-01-03T01:00:00Z")]))
+                    for team_key, decoys in [("away_team", away_decoys), ("home_team", home_decoys)]:
+                        for school in decoys:
+                            decoy = dict(event, **{team_key: school})
+                            self.assertIsNone(self.match(game, [decoy]))
+                            self.assertIs(self.match(game, [decoy, event]), event)
+
+    def test_january_2_school_identities_preserve_existing_aliases(self):
+        from scores_fetcher import ScoresFetcher
+        matcher = ScoresFetcher()
+        groups = [
+            (["Hampton", "Hamtpon", "Hampton University"], "Hampton Pirates"),
+            (["Drexel", "Drexel University"], "Drexel Dragons"),
+            (["Louisville", "Louisiville"], "Louisville Cardinals"),
+            (["Stanford", "Stanford University"], "Stanford Cardinal"),
+            (["Southern", "Southern University"], "Southern Jaguars"),
+            (["Texas Southern", "Texas Southern University"], "Texas Southern Tigers"),
+            (["Nicholls", "Nicholls State", "Nicholls St"], "Nicholls St Colonels"),
+            (["East TX A&M", "East Tex A&M", "East Texas A&M", "Texas A&M Commerce"], "East Texas A&M Lions"),
+        ]
+        for aliases, canonical in groups:
+            for alias in aliases:
+                with self.subTest(alias=alias):
+                    self.assertTrue(matcher._teams_match(alias, canonical))
+                    self.assertTrue(matcher._teams_match(canonical, alias))
+                    for _, other in groups:
+                        if other != canonical:
+                            self.assertFalse(matcher._teams_match(alias, other))
+                            self.assertFalse(matcher._teams_match(other, alias))
+        for decoy in ["Texas A&M Aggies", "Texas A&M Corpus Christi Islanders"]:
+            self.assertFalse(matcher._teams_match("East TX A&M", decoy))
+
+    def test_west_georgia_unconfirmed_morning_feed(self):
+        # Synthetic labels/time: the production log did not identify this event.
+        day = datetime(2027, 1, 2)
+        event = line("West Georgia Wolves", "Bellarmine Knights", tip="2027-01-02T23:00:00Z")
+        game = greg("Bellarmine", "West Georgia", day)
+        self.assertIsNone(self.match(game, []))
+        self.assertIs(self.match(game, [event]), event)
+        self.assertIs(self.match(greg("West Georgia", "Bellarmine", day), [event]), event)
+
     def test_december_31_pending_totals_and_orientation(self):
         # Historical matchup labels and tipoffs; market values are synthetic.
         day = datetime(2026, 12, 31)

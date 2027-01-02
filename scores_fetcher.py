@@ -581,6 +581,18 @@ class ScoresFetcher:
             'louisiana monroe': 'louisiana monroe',
             'ul monroe': 'louisiana monroe',
             'ulm': 'louisiana monroe',
+            # January 2: exact logged misspellings and distinct school identities.
+            'hamtpon': 'hampton', 'hampton': 'hampton',
+            'hampton university': 'hampton',
+            'drexel': 'drexel', 'drexel dragons': 'drexel',
+            'drexel university': 'drexel',
+            'louisiville': 'louisville', 'louisville': 'louisville',
+            'stanford': 'stanford', 'stanford cardinal': 'stanford',
+            'stanford university': 'stanford',
+            'southern': 'southern university', 'southern university': 'southern university',
+            'texas southern': 'texas southern', 'texas southern university': 'texas southern',
+            'east tx a and m': 'east texas a and m',
+            'nicholls': 'nicholls state', 'nicholls state': 'nicholls state',
             # Exact identities from the December 21 CBB slate.
             'north iowa': 'northern iowa',
             'northern iowa': 'northern iowa',
